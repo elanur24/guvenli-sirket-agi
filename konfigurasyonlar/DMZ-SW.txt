@@ -1,0 +1,26 @@
+! =====================================================================
+! DMZ-SW - DMZ switch'i (Cisco 2960)
+! Fa0/1 -> R1 G0/1, Fa0/2 -> WEB-SUNUCU (10.10.0.250)
+! =====================================================================
+enable
+configure terminal
+hostname DMZ-SW
+
+! Sunucu portu + port security
+interface FastEthernet0/2
+ description WEB-SUNUCU
+ switchport mode access
+ switchport port-security
+ switchport port-security maximum 1
+ switchport port-security mac-address sticky
+ switchport port-security violation shutdown
+ spanning-tree portfast
+exit
+
+! Kullanilmayan portlar
+interface range FastEthernet0/3 - 24
+ shutdown
+interface range GigabitEthernet0/1 - 2
+ shutdown
+end
+write memory

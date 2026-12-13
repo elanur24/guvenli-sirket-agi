@@ -1,0 +1,81 @@
+! =====================================================================
+! SW2 - Erisim switch'i (Cisco 2960) - Misafir
+! Not: Parolalar yer tutucu olarak yazilmistir.
+! =====================================================================
+enable
+configure terminal
+hostname SW2
+no ip domain-lookup
+enable secret <ENABLE_PAROLASI>
+service password-encryption
+username admin privilege 15 secret <ADMIN_PAROLASI>
+ip domain-name sirket.local
+crypto key generate rsa general-keys modulus 1024
+ip ssh version 2
+banner motd #Yetkisiz erisim yasaktir!#
+
+! VLAN'lar (her switch'te ayri ayri olusturulur)
+vlan 10
+ name IK
+vlan 20
+ name MUHASEBE
+vlan 30
+ name IT
+vlan 40
+ name MISAFIR
+vlan 99
+ name YONETIM
+vlan 999
+ name KULLANILMAYAN
+exit
+
+! Misafir portlari + port security
+interface range FastEthernet0/1 - 2
+ switchport mode access
+ switchport access vlan 40
+ switchport port-security
+ switchport port-security maximum 1
+ switchport port-security mac-address sticky
+ switchport port-security violation shutdown
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+exit
+
+! Kullanilmayan portlar
+interface range FastEthernet0/3 - 24
+ switchport mode access
+ switchport access vlan 999
+ shutdown
+interface GigabitEthernet0/2
+ switchport mode access
+ switchport access vlan 999
+ shutdown
+exit
+
+! Trunk (G0/1 -> SW1)
+interface GigabitEthernet0/1
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20,30,40,99
+ switchport nonegotiate
+exit
+
+! Yonetim IP'si
+interface vlan 99
+ ip address 10.10.0.243 255.255.255.248
+ no shutdown
+exit
+ip default-gateway 10.10.0.241
+
+! SSH sadece IT VLAN'indan
+ip access-list standard SSH_SADECE_IT
+ permit 10.10.0.224 0.0.0.15
+exit
+line vty 0 15
+ transport input ssh
+ login local
+ access-class SSH_SADECE_IT in
+line con 0
+ login local
+ exec-timeout 15 0
+end
+write memory

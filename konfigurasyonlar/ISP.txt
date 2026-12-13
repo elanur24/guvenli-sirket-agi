@@ -1,0 +1,22 @@
+! =====================================================================
+! ISP - Internet servis saglayicisi simulasyonu (Cisco 2911)
+! G0/0 -> R1 G0/2 (203.0.113.0/30), G0/1 -> DIS-PC (198.51.100.0/24)
+! Adresler RFC 5737 dokumantasyon bloklarindandir.
+! =====================================================================
+enable
+configure terminal
+hostname ISP
+no ip domain-lookup
+interface GigabitEthernet0/0
+ description Sirket (R1)
+ ip address 203.0.113.1 255.255.255.252
+ no shutdown
+interface GigabitEthernet0/1
+ description Internet (DIS-PC)
+ ip address 198.51.100.1 255.255.255.0
+ no shutdown
+end
+write memory
+
+! Not: ISP'nin sirket ic aglarina (10.10.0.0/24) rotasi yoktur.
+! Iceriden gelen trafik NAT ile 203.0.113.2 adresine cevrildigi icin buna gerek kalmaz.

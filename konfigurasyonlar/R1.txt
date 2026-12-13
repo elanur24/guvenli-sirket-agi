@@ -1,0 +1,166 @@
+! =====================================================================
+! R1 - Sirket router'i (Cisco 2911)
+! Router-on-a-stick, DHCP, NAT, ACL, SSH
+! Not: Parolalar yer tutucu olarak yazilmistir.
+! =====================================================================
+enable
+configure terminal
+hostname R1
+no ip domain-lookup
+enable secret <ENABLE_PAROLASI>
+service password-encryption
+username admin privilege 15 secret <ADMIN_PAROLASI>
+ip domain-name sirket.local
+crypto key generate rsa general-keys modulus 1024
+ip ssh version 2
+banner motd #Yetkisiz erisim yasaktir!#
+
+! ---------------------------------------------------------------------
+! Router-on-a-stick: her VLAN icin bir alt arayuz (gateway)
+! ---------------------------------------------------------------------
+interface GigabitEthernet0/0
+ description SW1 trunk
+ no shutdown
+interface GigabitEthernet0/0.10
+ description IK
+ encapsulation dot1Q 10
+ ip address 10.10.0.129 255.255.255.192
+ ip nat inside
+interface GigabitEthernet0/0.20
+ description MUHASEBE
+ encapsulation dot1Q 20
+ ip address 10.10.0.193 255.255.255.224
+ ip nat inside
+interface GigabitEthernet0/0.30
+ description IT
+ encapsulation dot1Q 30
+ ip address 10.10.0.225 255.255.255.240
+ ip nat inside
+interface GigabitEthernet0/0.40
+ description MISAFIR
+ encapsulation dot1Q 40
+ ip address 10.10.0.1 255.255.255.128
+ ip nat inside
+interface GigabitEthernet0/0.99
+ description YONETIM
+ encapsulation dot1Q 99
+ ip address 10.10.0.241 255.255.255.248
+exit
+
+! ---------------------------------------------------------------------
+! DMZ ve ISP baglantilari
+! ---------------------------------------------------------------------
+interface GigabitEthernet0/1
+ description DMZ
+ ip address 10.10.0.249 255.255.255.248
+ ip nat inside
+ no shutdown
+interface GigabitEthernet0/2
+ description ISP
+ ip address 203.0.113.2 255.255.255.252
+ ip nat outside
+ no shutdown
+exit
+
+! ---------------------------------------------------------------------
+! DHCP
+! ---------------------------------------------------------------------
+ip dhcp excluded-address 10.10.0.1 10.10.0.10
+ip dhcp excluded-address 10.10.0.129 10.10.0.135
+ip dhcp excluded-address 10.10.0.193 10.10.0.197
+ip dhcp excluded-address 10.10.0.225 10.10.0.229
+ip dhcp pool MISAFIR
+ network 10.10.0.0 255.255.255.128
+ default-router 10.10.0.1
+ip dhcp pool IK
+ network 10.10.0.128 255.255.255.192
+ default-router 10.10.0.129
+ip dhcp pool MUHASEBE
+ network 10.10.0.192 255.255.255.224
+ default-router 10.10.0.193
+ip dhcp pool IT
+ network 10.10.0.224 255.255.255.240
+ default-router 10.10.0.225
+exit
+
+! ---------------------------------------------------------------------
+! Internet cikisi: varsayilan rota + NAT overload (PAT)
+! ---------------------------------------------------------------------
+ip route 0.0.0.0 0.0.0.0 203.0.113.1
+access-list 1 permit 10.10.0.0 0.0.0.255
+ip nat inside source list 1 interface GigabitEthernet0/2 overload
+
+! ---------------------------------------------------------------------
+! ACL'ler (VLAN alt arayuzlerine "in" yonunde uygulanir)
+! ---------------------------------------------------------------------
+ip access-list extended MISAFIR_IN
+ remark DHCP izni
+ permit udp any any eq bootps
+ remark Ic aga erisim yasak
+ deny ip 10.10.0.0 0.0.0.127 10.10.0.0 0.0.0.255
+ remark Internete izin
+ permit ip 10.10.0.0 0.0.0.127 any
+exit
+
+ip access-list extended IK_IN
+ permit udp any any eq bootps
+ remark Muhasebeye erisim yasak
+ deny ip 10.10.0.128 0.0.0.63 10.10.0.192 0.0.0.31
+ remark Web sunucusuna sadece HTTP/HTTPS
+ permit tcp 10.10.0.128 0.0.0.63 host 10.10.0.250 eq www
+ permit tcp 10.10.0.128 0.0.0.63 host 10.10.0.250 eq 443
+ remark IT'nin baslattigi baglantilara cevap
+ permit icmp 10.10.0.128 0.0.0.63 10.10.0.224 0.0.0.15 echo-reply
+ permit tcp 10.10.0.128 0.0.0.63 10.10.0.224 0.0.0.15 established
+ remark Diger ic aglara erisim yasak
+ deny ip 10.10.0.128 0.0.0.63 10.10.0.0 0.0.0.255
+ remark Internete izin
+ permit ip 10.10.0.128 0.0.0.63 any
+exit
+
+ip access-list extended MUHASEBE_IN
+ permit udp any any eq bootps
+ deny ip 10.10.0.192 0.0.0.31 10.10.0.128 0.0.0.63
+ permit tcp 10.10.0.192 0.0.0.31 host 10.10.0.250 eq www
+ permit tcp 10.10.0.192 0.0.0.31 host 10.10.0.250 eq 443
+ permit icmp 10.10.0.192 0.0.0.31 10.10.0.224 0.0.0.15 echo-reply
+ permit tcp 10.10.0.192 0.0.0.31 10.10.0.224 0.0.0.15 established
+ deny ip 10.10.0.192 0.0.0.31 10.10.0.0 0.0.0.255
+ permit ip 10.10.0.192 0.0.0.31 any
+exit
+
+ip access-list extended DMZ_IN
+ remark Sadece iceriden baslatilan baglantilara cevap
+ permit tcp 10.10.0.248 0.0.0.7 10.10.0.0 0.0.0.255 established
+ permit icmp 10.10.0.248 0.0.0.7 10.10.0.0 0.0.0.255 echo-reply
+ remark Ic aga yeni baglanti yasak
+ deny ip any 10.10.0.0 0.0.0.255
+ remark Internete izin
+ permit ip any any
+exit
+
+interface GigabitEthernet0/0.10
+ ip access-group IK_IN in
+interface GigabitEthernet0/0.20
+ ip access-group MUHASEBE_IN in
+interface GigabitEthernet0/0.40
+ ip access-group MISAFIR_IN in
+interface GigabitEthernet0/1
+ ip access-group DMZ_IN in
+exit
+
+! ---------------------------------------------------------------------
+! Yonetim: sadece SSH, sadece IT VLAN'indan
+! ---------------------------------------------------------------------
+ip access-list standard SSH_SADECE_IT
+ permit 10.10.0.224 0.0.0.15
+exit
+line vty 0 4
+ transport input ssh
+ login local
+ access-class SSH_SADECE_IT in
+line con 0
+ login local
+ exec-timeout 15 0
+end
+write memory
